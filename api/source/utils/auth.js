@@ -12,22 +12,35 @@ const path = require('node:path')
 
 let jwksCache
 let initAttempt = 0
+let discoveredIssuer = null
 
 
-// Helper function to safely traverse object properties using dot notation
-function getClaimByPath(obj, path = config.oauth.claims.privilegesRaw) {
+// Read the privileges claim by dot-notation path and return it as an array of
+// strings. Providers differ: Keycloak sends an array, others send one string,
+// a space- or comma-separated string, or omit the claim when the user has no
+// roles or groups. Anything else yields an empty list. Values are compared
+// whole, never as substrings, so a role named "sysadmin" does not grant "admin".
+// Mirrored by getPrivilegeValues in client/src/js/workers/oidc-worker.js.
+function getClaimByPath(obj, path = config.oauth.claims.privilegesPath) {
   if (!obj || !path) return [];
-  try {
-    // Split the path by dots and traverse the object
-    const keys = path.split('.');
-    let value = obj;
-    for (const key of keys) {
-      if (value == null) return [];
-      value = value[key];
-    }
-    return value || [];
-  } catch {
-    return [];
+  const keys = Array.isArray(path) ? path : config.parseClaimPath(path)
+  let value = obj;
+  for (const key of keys) {
+    if (value == null) return [];
+    value = value[key];
+  }
+  if (typeof value === 'string') return value.split(/[\s,]+/).filter(v => v.length)
+  if (Array.isArray(value)) return value.filter(v => typeof v === 'string')
+  return []
+}
+
+// The STIG Manager privileges a token grants, from the configured claim and values
+function getPrivileges(tokenPayload) {
+  const granted = getClaimByPath(tokenPayload)
+  const values = config.oauth.claims.privilegeValues
+  return {
+    create_collection: granted.includes(values.create_collection),
+    admin: granted.includes(values.admin)
   }
 }
 
@@ -72,12 +85,21 @@ async function getSigningKey(tokenObj) {
 
 // Helper function to verify the token
 function verifyToken(tokenJWT, signingKey) {
-    const options = config.oauth.audienceValue ? {audience: config.oauth.audienceValue} : undefined
+    const options = {}
+    if (config.oauth.audienceValue) options.audience = config.oauth.audienceValue
+    // Some providers (Entra ID among them) sign every tenant's tokens with the same
+    // keys, so a valid signature alone does not prove the token came from our issuer
+    const issuers = getAcceptedIssuers()
+    if (issuers) options.issuer = issuers
     try {
         jwt.verify(tokenJWT, signingKey, options)
     } catch (e) {
         throw new SmError.AuthorizeError(e.message)
     }
+}
+
+function getAcceptedIssuers() {
+    return config.oauth.issuerValues ?? (discoveredIssuer ? [discoveredIssuer] : null)
 }
 
 // express middleware to validate token
@@ -139,10 +161,7 @@ const setupUser = async function (req, res, next) {
             }
 
             // Get privileges and check elevate param  
-            userObject.privileges = {
-                create_collection: getClaimByPath(tokenPayload).includes('create_collection'),
-                admin: getClaimByPath(tokenPayload).includes('admin')
-            }
+            userObject.privileges = getPrivileges(tokenPayload)
 
             if ('elevate' in req.query && (req.query.elevate === 'true' && !userObject.privileges.admin)) {
                 throw new SmError.InvalidElevationError() 
@@ -285,6 +304,10 @@ async function initializeAuth() {
             return // return after bail
         }
         jwksUri = openidConfig.jwks_uri
+        discoveredIssuer = openidConfig.issuer ?? null
+        if (!config.oauth.issuerValues && !discoveredIssuer) {
+            logger.writeWarn('auth', 'discovery', { metadataUri, message: 'No issuer in discovery document and STIGMAN_JWT_ISS_VALUE is unset; token issuer will not be checked' })
+        }
         
         try {
             await setupJwks(jwksUri, caCerts)
@@ -310,7 +333,7 @@ async function initializeAuth() {
         }
     })
     
-    logger.writeInfo('auth', 'discovery', { success: true, metadataUri, jwksUri })
+    logger.writeInfo('auth', 'discovery', { success: true, metadataUri, jwksUri, issuers: getAcceptedIssuers() })
     state.setOidcStatus(true)
 }
 
@@ -320,6 +343,7 @@ module.exports = {
     validateOauthSecurity, 
     initializeAuth, 
     getClaimByPath,
+    getPrivileges,
     getGrantedScopes,
     checkInsecureKid,
     decodeToken,

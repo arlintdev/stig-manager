@@ -22,8 +22,8 @@ exports.queryUsers = async function (inProjection, inPredicates, elevate, userOb
       ud.lastClaims, ?
     )), ud.username) as displayName`,
     `json_object(
-      'create_collection', 'create_collection' member of(JSON_VALUE(ud.lastClaims, ? default '[]' on empty)),
-      'admin', 'admin' member of(JSON_VALUE(ud.lastClaims, ? default '[]' on empty))
+      'create_collection', ? member of(JSON_VALUE(ud.lastClaims, ? default '[]' on empty)),
+      'admin', ? member of(JSON_VALUE(ud.lastClaims, ? default '[]' on empty))
     ) as 'privileges'`,
     'ud.status',
     "date_format(ud.statusDate, '%Y-%m-%dT%TZ') as statusDate",
@@ -90,7 +90,9 @@ exports.queryUsers = async function (inProjection, inPredicates, elevate, userOb
     binds: [
       `$.${config.oauth.claims.email}`,
       `$.${config.oauth.claims.name}`,
+      config.oauth.claims.privilegeValues.create_collection,
       `$.${config.oauth.claims.privileges}`,
+      config.oauth.claims.privilegeValues.admin,
       `$.${config.oauth.claims.privileges}`
     ]
   }
@@ -122,7 +124,10 @@ exports.queryUsers = async function (inProjection, inPredicates, elevate, userOb
     predicates.statements.push(
       `JSON_CONTAINS(JSON_EXTRACT(ud.lastClaims, ?), ?) `
     )
-    predicates.binds.push(`$.${config.oauth.claims.privileges}`, JSON.stringify([inPredicates.privilege]))
+    predicates.binds.push(
+      `$.${config.oauth.claims.privileges}`,
+      JSON.stringify([config.oauth.claims.privilegeValues[inPredicates.privilege] ?? inPredicates.privilege])
+    )
   }
   
   if (inPredicates.status) {

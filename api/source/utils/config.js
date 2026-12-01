@@ -104,6 +104,8 @@ const config = {
     oauth: {
         authority: process.env.STIGMAN_OIDC_PROVIDER || process.env.STIGMAN_API_AUTHORITY || "http://localhost:8080/realms/stigman",
         audienceValue: process.env.STIGMAN_JWT_AUD_VALUE,
+        // Accepted "iss" values. Unset: the "issuer" from the provider's discovery document.
+        issuerValues: process.env.STIGMAN_JWT_ISS_VALUE ? parseClaimList(process.env.STIGMAN_JWT_ISS_VALUE) : null,
         allowInsecureTokens: process.env.STIGMAN_DEV_ALLOW_INSECURE_TOKENS === "true",
         caCerts: process.env.STIGMAN_OIDC_CA_CERTS,
         insecureKids,
@@ -117,6 +119,14 @@ const config = {
             privileges: formatMySqlJsonPath(process.env.STIGMAN_JWT_PRIVILEGES_CLAIM || "realm_access.roles"),
             privilegesChain: formatJsChain(process.env.STIGMAN_JWT_PRIVILEGES_CLAIM || "realm_access.roles"),
             privilegesRaw: process.env.STIGMAN_JWT_PRIVILEGES_CLAIM || "realm_access.roles",
+            // The claim path as property names, for code that walks the token payload
+            privilegesPath: parseClaimPath(process.env.STIGMAN_JWT_PRIVILEGES_CLAIM || "realm_access.roles"),
+            // The value in the privileges claim that grants each STIG Manager privilege,
+            // so an IdP's own role or group names (or group IDs) can be used as they are
+            privilegeValues: {
+                admin: process.env.STIGMAN_JWT_ADMIN_VALUE || "admin",
+                create_collection: process.env.STIGMAN_JWT_CREATE_COLLECTION_VALUE || "create_collection"
+            },
             email: process.env.STIGMAN_JWT_EMAIL_CLAIM || "email",
             assertion: process.env.STIGMAN_JWT_ASSERTION_CLAIM || "jti"
         }
@@ -140,8 +150,14 @@ const config = {
     }
 }
 
+// Split a claim path on dots, except dots inside a double-quoted segment, so a
+// namespaced claim such as "https://example.com/roles" (required by Auth0 for
+// custom claims) can be named whole. Returns the property names, unquoted.
+function parseClaimPath(path) {
+    return (path?.match(/"[^"]*"|[^.]+/g) ?? []).map(p => p.replace(/^"|"$/g, ''))
+}
 function formatJsChain(path) {
-    const components = path?.split('.')
+    const components = parseClaimPath(path)
     if (components?.length === 1) return path
     for (let x=0; x < components.length; x++) {
       components[x] = `['${components[x]}']`
@@ -150,7 +166,7 @@ function formatJsChain(path) {
 }
 
 function formatMySqlJsonPath(path) {
-    return path?.split('.').map(p => `"${p}"`).join('.')
+    return parseClaimPath(path).map(p => `"${p}"`).join('.')
 }
 
 // Split a comma-separated list of claim names, trimming whitespace and dropping empty segments
@@ -160,3 +176,4 @@ function parseClaimList(value) {
 
 module.exports = config
 module.exports.parseClaimList = parseClaimList
+module.exports.parseClaimPath = parseClaimPath

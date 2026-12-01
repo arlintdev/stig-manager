@@ -508,6 +508,17 @@ function getGrantedScopes(payload, claimNames) {
   return [...scopes]
 }
 
+// Read the privileges claim as an array of strings: an array, a space- or
+// comma-separated string, or absent (empty). Values compare whole, never as
+// substrings. Mirrors getClaimByPath in api/source/utils/auth.js.
+function getPrivilegeValues(payload) {
+  const chain = ENV.claims.privilegesPath ?? ENV.claims.privileges.split('.').map(p => p.replace(/(^")|("$)/g, ''))
+  const value = chain.reduce((obj, key) => obj?.[key], payload)
+  if (typeof value === 'string') return value.split(/[\s,]+/).filter(v => v.length)
+  if (Array.isArray(value)) return value.filter(v => typeof v === 'string')
+  return []
+}
+
 // Describe a scope claim value for the error raised when no scopes were found
 function describeClaimValue(value) {
   if (value === undefined) return 'absent'
@@ -559,21 +570,19 @@ function validateClaims(payload) {
     throw new Error(`Missing username claim (${ENV.claims.username}) in access token payload`)
   }
 
-  const privilegeChain = ENV.claims.privileges.split('.').map(p => p.replace(/(^")|("$)/g, ''))
-  const privileges = privilegeChain.reduce((obj, key) => obj?.[key], payload)
-  if (!privileges) {
-    throw new Error(`Missing privileges claim (${ENV.claims.privileges}) in access token payload`)
-  }
+  // A user with no roles or groups may get no privileges claim at all; that is
+  // an ordinary user, not an error
+  const isAdmin = getPrivilegeValues(payload).includes(ENV.claims.privilegeValues?.admin ?? 'admin')
 
   // move idle handling out of here eventually
-  if (privileges.includes('admin')) {
+  if (isAdmin) {
     idleTimeoutM = ENV.idleTimeoutAdmin
   }
   else {
     idleTimeoutM = ENV.idleTimeoutUser
   }
 
-  validateScope(grantedScopes, privileges.includes('admin'))
+  validateScope(grantedScopes, isAdmin)
 
   return true
 }

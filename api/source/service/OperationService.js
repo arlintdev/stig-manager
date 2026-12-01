@@ -867,10 +867,11 @@ exports.getAppInfo = async function(options = {}) {
     }
   }
 
-  // remove strings from user privileges array that are not meaningful to stigman
-  const stigmanPrivs = ['admin', 'create_collection']
+  // reduce each user's stored privileges claim to the STIG Manager privileges it grants
+  const privilegeValues = config.oauth.claims.privilegeValues
   for (const user of userInfo ) {
-    user.privileges = user.privileges.filter(v => stigmanPrivs.includes(v))
+    const granted = Array.isArray(user.privileges) ? user.privileges : []
+    user.privileges = Object.keys(privilegeValues).filter(p => granted.includes(privilegeValues[p]))
   }
 
   //count privilege assignments and break out by lastAccess time periods
