@@ -59,17 +59,18 @@ async function createAuthorization(options) {
   params.append('response_mode', ENV.responseMode)
   params.append('response_type', 'code')
   params.append('scope', getScopeStr())
-  params.append('nonce', crypto.randomUUID())
+  const nonce = crypto.randomUUID()
+  params.append('nonce', nonce)
   params.append('code_challenge', pkce.codeChallenge)
   params.append('code_challenge_method', 'S256')
 
   const authEndpoint = oidcConfiguration.authorization_endpoint
   const redirectOidc = `${authEndpoint}?${params.toString()}`
-  authorizations[options.redirectUri] = { redirectOidc, codeVerifier: pkce.codeVerifier, state }
+  authorizations[options.redirectUri] = { redirectOidc, codeVerifier: pkce.codeVerifier, state, nonce }
   return authorizations[options.redirectUri]
 }
 
-async function exchangeCodeForToken({ code, codeVerifier, clientId = ENV.clientId, redirectUri }) {
+async function exchangeCodeForToken({ code, codeVerifier, nonce: savedNonce, clientId = ENV.clientId, redirectUri }) {
   if (authorizations[redirectUri] && authorizations[redirectUri].codeVerifier !== codeVerifier) {
     // verifier does not match the saved redirectUri
     console.error(logPrefix, 'Code verifier does not match the saved redirectUri', redirectUri, authorizations[redirectUri])
@@ -78,6 +79,10 @@ async function exchangeCodeForToken({ code, codeVerifier, clientId = ENV.clientI
 
   console.log(logPrefix, 'Exchange code for token', code, codeVerifier)
 
+  // This worker ends when its last page navigates away to the provider, taking
+  // its authorizations with it, so the page saves the nonce (as it does the
+  // code verifier) and hands it back here
+  const nonce = authorizations[redirectUri]?.nonce ?? savedNonce
   delete authorizations[redirectUri]
   const params = new URLSearchParams()
   params.append('grant_type', 'authorization_code')
@@ -88,7 +93,7 @@ async function exchangeCodeForToken({ code, codeVerifier, clientId = ENV.clientI
 
   try {
     isIdle = false
-    await fetchTokens(params)
+    await fetchTokens(params, { nonce })
     if (!tokens.accessToken) {
       return { success: false, error: 'The session ended during sign-in' }
     }
@@ -473,6 +478,26 @@ function setTokensWithRefresh(tokensResponse) {
   }
 }
 
+// STIGMAN_CLIENT_BEARER_TOKEN=id_token: send the ID token to the API in place of
+// the access token, for providers whose access tokens are not JWTs (HashiCorp
+// Vault issues opaque Vault tokens). The API checks the ID token's signature,
+// issuer and audience (the client ID). Here the nonce is checked, so an ID token
+// from some other sign-in cannot be replayed into this one. Refresh tokens are
+// not used in this mode: a refresh need not return a new ID token.
+function idTokenAsBearer(tokensResponse, nonce) {
+  if (!tokensResponse.id_token) {
+    throw new Error('No id_token in tokensResponse, and STIGMAN_CLIENT_BEARER_TOKEN is id_token')
+  }
+  const payload = decodeToken(tokensResponse.id_token)
+  if (!payload) {
+    throw new Error('Invalid id_token in tokensResponse')
+  }
+  if (!nonce || payload.nonce !== nonce) {
+    throw new Error('id_token nonce does not match this sign-in')
+  }
+  return { access_token: tokensResponse.id_token, id_token: tokensResponse.id_token }
+}
+
 function validateTokensResponse(tokensResponse) {
   if (!tokensResponse.access_token) {
     throw new Error('No access_token in tokensResponse')
@@ -649,7 +674,7 @@ function clearTokens(sendBroadcast = false) {
   if (sendBroadcast) { return broadcastNoToken() }
 }
 
-async function fetchTokens(params) {
+async function fetchTokens(params, { nonce } = {}) {
   const generation = sessionGeneration
   if (isIdle) {
     console.log(logPrefix, 'Contexts are idle, will not fetch tokens')
@@ -678,8 +703,9 @@ async function fetchTokens(params) {
   if (!response.ok) {
     throw new Error(tokensResponse.error_description)
   }
-  validateTokensResponse(tokensResponse)
-  setTokens(tokensResponse, params.get('grant_type') === 'refresh_token')
+  const bearerResponse = ENV.bearerToken === 'id_token' ? idTokenAsBearer(tokensResponse, nonce) : tokensResponse
+  validateTokensResponse(bearerResponse)
+  setTokens(bearerResponse, params.get('grant_type') === 'refresh_token')
 }
 
 async function refreshAccessToken() {

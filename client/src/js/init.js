@@ -121,6 +121,7 @@ import { stylesheets, scripts, isMinimizedSource } from './resources.js'
       loadResources()
     } else if (response.redirectOidc) {
       sessionStorage.setItem('codeVerifier', response.codeVerifier)
+      sessionStorage.setItem('oidcNonce', response.nonce)
       sessionStorage.setItem('oidcState', response.state)
       window.location.href = response.redirectOidc
     }
@@ -149,6 +150,7 @@ import { stylesheets, scripts, isMinimizedSource } from './resources.js'
       request: 'exchangeCodeForToken',
       code: params.code,
       codeVerifier: sessionStorage.getItem('codeVerifier'),
+      nonce: sessionStorage.getItem('oidcNonce'),
       clientId: STIGMAN.Env.oauth.clientId,
       redirectUri
     })
@@ -157,6 +159,7 @@ import { stylesheets, scripts, isMinimizedSource } from './resources.js'
       OW.tokenParsed = response.accessTokenPayload
       window.history.replaceState(window.history.state, '', redirectUri)
       sessionStorage.removeItem('codeVerifier')
+      sessionStorage.removeItem('oidcNonce')
       sessionStorage.removeItem('oidcState')
       loadResources()
     }

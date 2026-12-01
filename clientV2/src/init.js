@@ -130,6 +130,7 @@ async function handleNoParameters(deepLink) {
   }
   else if (response.redirectOidc) {
     sessionStorage.setItem('codeVerifier', response.codeVerifier)
+    sessionStorage.setItem('oidcNonce', response.nonce)
     sessionStorage.setItem('oidcState', response.state)
     sessionStorage.setItem('deepLink', deepLink)
     window.location.href = response.redirectOidc
@@ -153,6 +154,7 @@ async function handleRedirectAndParameters(params) {
     request: 'exchangeCodeForToken',
     code: params.code,
     codeVerifier: sessionStorage.getItem('codeVerifier'),
+    nonce: sessionStorage.getItem('oidcNonce'),
     clientId: STIGMAN.Env.oauth.clientId,
     redirectUri: appRoot,
   })
@@ -161,6 +163,7 @@ async function handleRedirectAndParameters(params) {
     OW.tokenParsed = response.accessTokenPayload
     window.history.replaceState(window.history.state, '', restoreTarget(sessionStorage.getItem('deepLink'), window.location.origin, appRoot))
     sessionStorage.removeItem('codeVerifier')
+    sessionStorage.removeItem('oidcNonce')
     sessionStorage.removeItem('oidcState')
     sessionStorage.removeItem('deepLink')
     return true

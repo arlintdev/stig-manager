@@ -158,3 +158,14 @@ describe('setupUser with an access value', function () {
     expect(req.userObject).to.equal(undefined)
   })
 })
+
+describe('ID-token mode (STIGMAN_CLIENT_BEARER_TOKEN=id_token)', function () {
+  it('defaults the required audience to the client ID', async function () {
+    const { execFileSync } = await import('node:child_process')
+    const run = env => execFileSync(process.execPath, ['-e', 'console.log(String(require("./utils/config").oauth.audienceValue))'],
+      { cwd: new URL('../../../api/source/', import.meta.url), env: { ...process.env, ...env } }).toString().trim()
+    expect(run({ STIGMAN_CLIENT_BEARER_TOKEN: 'id_token', STIGMAN_CLIENT_ID: 'vault-client-123' })).to.equal('vault-client-123')
+    expect(run({ STIGMAN_CLIENT_BEARER_TOKEN: 'id_token', STIGMAN_CLIENT_ID: 'c', STIGMAN_JWT_AUD_VALUE: 'explicit' })).to.equal('explicit')
+    expect(run({ STIGMAN_CLIENT_ID: 'c' })).to.equal('undefined')
+  })
+})

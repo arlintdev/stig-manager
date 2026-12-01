@@ -22,6 +22,9 @@ const config = {
     },
     client: {
         clientId: process.env.STIGMAN_CLIENT_ID || "stig-manager",
+        // Which token the web clients send to the API: "access_token" (default), or
+        // "id_token" for providers whose access tokens are not JWTs, such as HashiCorp Vault
+        bearerToken: process.env.STIGMAN_CLIENT_BEARER_TOKEN === "id_token" ? "id_token" : "access_token",
         // A URL path, so it always begins and ends with a slash
         historyBase: (() => {
             const val = process.env.STIGMAN_CLIENT_HISTORY_BASE
@@ -177,6 +180,12 @@ function formatMySqlJsonPath(path) {
 // Split a comma-separated list of claim names, trimming whitespace and dropping empty segments
 function parseClaimList(value) {
     return value.split(',').map(s => s.trim()).filter(s => s.length)
+}
+
+// An ID token's audience is the client ID. Requiring it keeps ID tokens issued to
+// the provider's other applications from being accepted here.
+if (config.client.bearerToken === "id_token" && !config.oauth.audienceValue) {
+    config.oauth.audienceValue = config.client.clientId
 }
 
 module.exports = config

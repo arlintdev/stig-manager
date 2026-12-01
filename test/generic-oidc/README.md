@@ -18,6 +18,7 @@ panva/oidc-provider and configured the way Auth0-style providers work:
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `STIGMAN_CLIENT_BEARER_TOKEN` | `access_token` | `id_token` sends the signed ID token to the API, for providers whose access tokens are not JWTs (HashiCorp Vault: see `../vault/README.md`). The required audience then defaults to `STIGMAN_CLIENT_ID` |
 | `STIGMAN_JWT_ACCESS_VALUE` | unset (anyone with a valid token) | Group or role values, comma-separated, required to use STIG Manager at all. Admin and create_collection values also count |
 | `STIGMAN_JWT_ADMIN_VALUE` | `admin` | Value in the privileges claim that grants admin |
 | `STIGMAN_JWT_CREATE_COLLECTION_VALUE` | `create_collection` | Value that grants create_collection |
