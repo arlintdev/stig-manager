@@ -83,6 +83,15 @@ for (const login of Object.keys(expected)) {
     `groups ${JSON.stringify(payload['https://stigman.example.com/groups'])} -> ${JSON.stringify(body?.privileges)}`)
 }
 
+// A valid IdP login outside the access group is refused, and gets no account
+const outsiderToken = await signIn('outsider')
+const outsider = await call(outsiderToken, '/user')
+check('outsider: GET /user refused', outsider.status === 403, `status ${outsider.status}: ${outsider.body?.error}`)
+check('outsider: GET /stigs refused', (await call(outsiderToken, '/stigs')).status === 403)
+const everyone = await call(tokens.admin, '/users?elevate=true')
+check('outsider: no account created', everyone.status === 200 && !everyone.body.some(u => u.username === 'outsider'),
+  JSON.stringify(everyone.body?.map(u => u.username)))
+
 // The SQL privilege filter must use the mapped group value
 const admins = await call(tokens.admin, '/users?elevate=true&privilege=admin')
 check('admin: GET /users?privilege=admin lists only admin', admins.status === 200 && admins.body.map(u => u.username).join() === 'admin',

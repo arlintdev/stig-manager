@@ -96,4 +96,24 @@ describe('oidc worker with non-Keycloak token shapes', () => {
     const result = await signIn(env, { scope: USER_SCOPES, 'https://stigman.example.com/roles': ['admin'] })
     expect(result.error).toMatch(/for admin/)
   })
+
+  describe('with an access value required', () => {
+    const env = () => makeEnv({ accessValues: ['stigman-users'], privilegeValues: { admin: 'stigman-admins', create_collection: 'stigman-creators' } })
+
+    it('refuses a user outside the access group with a clear message', async () => {
+      const result = await signIn(env(), { scope: USER_SCOPES, roles: ['everyone'] })
+      expect(result.success).toBe(false)
+      expect(result.error).toMatch(/not authorized to use STIG Manager.*stigman-users/)
+    })
+
+    it('refuses a user with no privileges claim', async () => {
+      const result = await signIn(env(), { scope: USER_SCOPES })
+      expect(result.success).toBe(false)
+    })
+
+    it('admits a member of the access group', async () => {
+      const result = await signIn(env(), { scope: USER_SCOPES, roles: ['stigman-users'] })
+      expect(result.success).toBe(true)
+    })
+  })
 })

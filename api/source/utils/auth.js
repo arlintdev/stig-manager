@@ -44,6 +44,19 @@ function getPrivileges(tokenPayload) {
   }
 }
 
+// Whether a token may use STIG Manager at all. With STIGMAN_JWT_ACCESS_VALUE
+// unset, every token that passes validation may. Otherwise the privileges claim
+// must hold one of the access values, or a privilege value, since an admin or
+// collection creator who could not sign in would make no sense.
+// Mirrored by hasAccess in client/src/js/workers/oidc-worker.js.
+function hasAccess(tokenPayload) {
+  const accessValues = config.oauth.claims.accessValues
+  if (!accessValues?.length) return true
+  const granted = getClaimByPath(tokenPayload)
+  const { admin, create_collection } = config.oauth.claims.privilegeValues
+  return [...accessValues, admin, create_collection].some(v => granted.includes(v))
+}
+
 // Helper function to decode and validate the JWT structure
 function decodeToken(tokenJWT) {
     const tokenObj = jwt.decode(tokenJWT, { complete: true })
@@ -134,6 +147,12 @@ const setupUser = async function (req, res, next) {
             // If no username found, throw Privilege error
             if (username === undefined) {
                 throw new SmError.AuthorizeError("No token claim mappable to username found")
+            }
+
+            // Checked before the user lookup, so a refused token never creates an account
+            if (!hasAccess(tokenPayload)) {
+                logger.writeInfo('auth', 'accessDenied', { username })
+                throw new SmError.AccessDeniedError(`Token does not hold a STIG Manager access value in claim ${config.oauth.claims.privilegesRaw}`)
             }
             
             const userObject = await UserService.getUserObject(username) ?? {username}
@@ -344,6 +363,7 @@ module.exports = {
     initializeAuth, 
     getClaimByPath,
     getPrivileges,
+    hasAccess,
     getGrantedScopes,
     checkInsecureKid,
     decodeToken,

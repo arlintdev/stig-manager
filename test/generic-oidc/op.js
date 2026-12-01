@@ -7,7 +7,8 @@
 //   - no realm_access, no Keycloak paths
 // Test only: any password signs in, keys are generated at startup.
 //
-// Users: admin (stigman-admins, stigman-creators), creator (stigman-creators), user (no groups)
+// Users: admin (stigman-admins, stigman-creators), creator (stigman-creators),
+//        user (stigman-users), outsider (no groups)
 
 import Provider from 'oidc-provider'
 import crypto from 'node:crypto'
@@ -28,7 +29,9 @@ const USER_SCOPES = ['stig-manager:stig:read', 'stig-manager:user:read', 'stig-m
 const users = {
   admin: { name: 'Ada Admin', groups: ['stigman-admins', 'stigman-creators'] },
   creator: { name: 'Cory Creator', groups: ['stigman-creators'] },
-  user: { name: 'Uma User', groups: [] },
+  user: { name: 'Uma User', groups: ['stigman-users'] },
+  // Can sign in to the IdP, but is in no STIG Manager group
+  outsider: { name: 'Oscar Outsider', groups: [] },
 }
 const account = id => users[id] ?? { name: id, groups: [] }
 // The scopes each user may hold, the way an IdP policy would allot them

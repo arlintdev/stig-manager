@@ -123,6 +123,11 @@ const config = {
             privilegesPath: parseClaimPath(process.env.STIGMAN_JWT_PRIVILEGES_CLAIM || "realm_access.roles"),
             // The value in the privileges claim that grants each STIG Manager privilege,
             // so an IdP's own role or group names (or group IDs) can be used as they are
+            // Values in the privileges claim that allow use of STIG Manager at all.
+            // Unset: any token with the required scopes may sign in and is given an
+            // account on first use. Set: a token must hold one of these values (or the
+            // admin or create_collection value), or it is refused and no account is made.
+            accessValues: process.env.STIGMAN_JWT_ACCESS_VALUE ? parseClaimList(process.env.STIGMAN_JWT_ACCESS_VALUE) : null,
             privilegeValues: {
                 admin: process.env.STIGMAN_JWT_ADMIN_VALUE || "admin",
                 create_collection: process.env.STIGMAN_JWT_CREATE_COLLECTION_VALUE || "create_collection"

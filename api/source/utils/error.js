@@ -124,6 +124,14 @@ class UserUnavailableError extends SmError {
   }
 }
 
+class AccessDeniedError extends SmError {
+  constructor(detail) {
+    super('User is not authorized to use STIG Manager.')
+    this.status = 403
+    this.detail = detail
+  }
+}
+
 class UserInconsistentError extends SmError {
   constructor(detail) {
     super('Setting collectionGrants or userGroups is inconsistent with status "unavailable".')
@@ -164,6 +172,7 @@ module.exports = {
   InternalError,
   InsecureTokenError,
   UserUnavailableError,
+  AccessDeniedError,
   UserInconsistentError,
   EndpointUnavailableError,
   ModeLockedError

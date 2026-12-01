@@ -4,7 +4,7 @@ import crypto from 'node:crypto'
 import auth from '../../../api/source/utils/auth.js'
 import config from '../../../api/source/utils/config.js'
 
-const { getClaimByPath, getPrivileges, verifyToken } = auth
+const { getClaimByPath, getPrivileges, verifyToken, hasAccess } = auth
 const { parseClaimPath } = config
 
 describe('parseClaimPath', function () {
@@ -99,5 +99,62 @@ describe('verifyToken issuer check', function () {
   it('accepts any of several configured issuers', function () {
     config.oauth.issuerValues = ['https://sts.example.com/a/', 'https://login.example.com/a/v2.0']
     expect(() => verifyToken(sign({ iss: 'https://sts.example.com/a/' }), pem)).to.not.throw()
+  })
+})
+
+describe('hasAccess (STIGMAN_JWT_ACCESS_VALUE)', function () {
+  const saved = {
+    accessValues: config.oauth.claims.accessValues,
+    privilegeValues: { ...config.oauth.claims.privilegeValues },
+    privilegesPath: config.oauth.claims.privilegesPath
+  }
+  beforeEach(function () {
+    config.oauth.claims.privilegesPath = ['groups']
+    config.oauth.claims.privilegeValues = { admin: 'stigman-admins', create_collection: 'stigman-creators' }
+  })
+  afterEach(function () {
+    config.oauth.claims.accessValues = saved.accessValues
+    config.oauth.claims.privilegeValues = saved.privilegeValues
+    config.oauth.claims.privilegesPath = saved.privilegesPath
+  })
+
+  it('lets every token in when no access value is set', function () {
+    config.oauth.claims.accessValues = null
+    expect(hasAccess({})).to.equal(true)
+  })
+  it('refuses a token without the access value', function () {
+    config.oauth.claims.accessValues = ['stigman-users']
+    expect(hasAccess({ groups: ['everyone'] })).to.equal(false)
+    expect(hasAccess({})).to.equal(false)
+  })
+  it('admits a token holding any of several access values', function () {
+    config.oauth.claims.accessValues = ['stigman-users', 'isso']
+    expect(hasAccess({ groups: ['isso'] })).to.equal(true)
+  })
+  it('admits admins and collection creators without the access value', function () {
+    config.oauth.claims.accessValues = ['stigman-users']
+    expect(hasAccess({ groups: ['stigman-admins'] })).to.equal(true)
+    expect(hasAccess({ groups: ['stigman-creators'] })).to.equal(true)
+  })
+  it('matches whole values only', function () {
+    config.oauth.claims.accessValues = ['stigman-users']
+    expect(hasAccess({ groups: 'not-stigman-users' })).to.equal(false)
+  })
+})
+
+describe('setupUser with an access value', function () {
+  const saved = { accessValues: config.oauth.claims.accessValues, privilegesPath: config.oauth.claims.privilegesPath }
+  afterEach(function () {
+    config.oauth.claims.accessValues = saved.accessValues
+    config.oauth.claims.privilegesPath = saved.privilegesPath
+  })
+
+  it('refuses with 403 before looking up or creating the user', async function () {
+    config.oauth.claims.accessValues = ['stigman-users']
+    config.oauth.claims.privilegesPath = ['groups']
+    const req = { access_token: { preferred_username: 'DOE.JOHN.A.1234567890', groups: [] }, query: {} }
+    const err = await new Promise(resolve => auth.setupUser(req, {}, resolve))
+    expect(err).to.have.property('status', 403)
+    expect(req.userObject).to.equal(undefined)
   })
 })

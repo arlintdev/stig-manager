@@ -508,6 +508,15 @@ function getGrantedScopes(payload, claimNames) {
   return [...scopes]
 }
 
+// Whether the token may use STIG Manager at all. Mirrors hasAccess in
+// api/source/utils/auth.js; the API enforces it, this only explains a refusal.
+function hasAccess(privilegeValues) {
+  const accessValues = ENV.claims.accessValues
+  if (!accessValues?.length) return true
+  const { admin = 'admin', create_collection = 'create_collection' } = ENV.claims.privilegeValues ?? {}
+  return [...accessValues, admin, create_collection].some(v => privilegeValues.includes(v))
+}
+
 // Read the privileges claim as an array of strings: an array, a space- or
 // comma-separated string, or absent (empty). Values compare whole, never as
 // substrings. Mirrors getClaimByPath in api/source/utils/auth.js.
@@ -571,8 +580,12 @@ function validateClaims(payload) {
   }
 
   // A user with no roles or groups may get no privileges claim at all; that is
-  // an ordinary user, not an error
-  const isAdmin = getPrivilegeValues(payload).includes(ENV.claims.privilegeValues?.admin ?? 'admin')
+  // an ordinary user, not an error, unless an access value is required
+  const privilegeValues = getPrivilegeValues(payload)
+  const isAdmin = privilegeValues.includes(ENV.claims.privilegeValues?.admin ?? 'admin')
+  if (!hasAccess(privilegeValues)) {
+    throw new Error(`You are not authorized to use STIG Manager. Your account needs one of these in its ${ENV.claims.privilegesRaw ?? ENV.claims.privileges} claim: ${ENV.claims.accessValues.join(', ')}`)
+  }
 
   // move idle handling out of here eventually
   if (isAdmin) {
